@@ -1,37 +1,14 @@
-/*
- *  Project     Adalight FastLED
- *  @author     David Madison
- *  @link       github.com/dmadison/Adalight-FastLED
- *  @license    LGPL - Copyright (c) 2017 David Madison
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Lesser General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- * 
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Lesser General Public License for more details.
- *
- * You should have received a copy of the GNU Lesser General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- *
- */
-
-#include <Arduino.h>
+#include "FastLED.h"
 
 // --- General Settings
 const uint16_t 
-	Num_Leds   =  80;         // strip length
+	Num_Leds   =  178;         // strip length
 const uint8_t
 	Brightness =  255;        // maximum brightness
 
-// --- FastLED Setings
-#define LED_TYPE     WS2812B  // led strip type for FastLED
-#define COLOR_ORDER  GRB      // color order for bitbang
-#define PIN_DATA     6        // led data output pin
-// #define PIN_CLOCK  7       // led data clock pin (uncomment if you're using a 4-wire LED type)
+#define LED_TYPE    WS2812B  // led strip type for FastLED
+#define COLOR_ORDER GRB      // colororder of the stripe, set RGB in hyperion
+#define PIN_DATA    8        // led data output pin
 
 // --- Serial Settings
 const unsigned long
@@ -39,24 +16,18 @@ const unsigned long
 const uint16_t
 	SerialTimeout  = 60;      // time before LEDs are shut off if no data (in seconds), 0 to disable
 
-// --- Group Settings (uncomment to add)
-// Grouping will set a group of LEDs to the data received for a single one. This
-// lets you send less data to the device, increasing throughput and therefore
-// framerate - at the cost of resolution. Grouping only works if your strip is
-// evenly divisible by the amount of data sent.
-// #define GROUPING           // enable the automatic grouping feature
-
 // --- Optional Settings (uncomment to add)
 #define SERIAL_FLUSH          // Serial buffer cleared on LED latch
-// #define CLEAR_ON_START     // LEDs are cleared on reset
+#define CLEAR_ON_START     // LEDs are cleared on reset
 
-// --- Debug Settings (uncomment to add)
-// #define DEBUG_LED 13       // toggles the Arduino's built-in LED on header match
-// #define DEBUG_FPS 8        // enables a pulse on LED latch
+// --- Optional FastLED Settings (uncomment to add)
+#define DITHER_MODE BINARY_DITHER  // BINARY_DITHER or DISABLE_DITHER
+#define POWER_LIMIT 5, 8000 // Power limit (Voltage, milliAmps)
 
 // --------------------------------------------------------------------
 
 #include <FastLED.h>
+
 
 CRGB leds[Num_Leds];
 
@@ -107,32 +78,15 @@ void timeouts();
 	#define SERIAL_FLUSH
 #endif
 
-#ifdef DEBUG_LED
-	#define D_LED(x) do {digitalWrite(DEBUG_LED, x);} while(0)
+#ifdef POWER_LIMIT
+  #define POWER_MAXPOWER FastLED.setMaxPowerInVoltsAndMilliamps(POWER_LIMIT);
 #else
-	#define D_LED(x)
-#endif
-
-#ifdef DEBUG_FPS
-	#define D_FPS do {digitalWrite(DEBUG_FPS, HIGH); digitalWrite(DEBUG_FPS, LOW);} while (0)
-#else
-	#define D_FPS
+  #define POWER_MAXPOWER
 #endif
 
 void setup(){
-	#ifdef DEBUG_LED
-		pinMode(DEBUG_LED, OUTPUT);
-		digitalWrite(DEBUG_LED, LOW);
-	#endif
-
-	#ifdef DEBUG_FPS
-		pinMode(DEBUG_FPS, OUTPUT);
-	#endif
-
-	#if defined(PIN_CLOCK) && defined(PIN_DATA)
-		FastLED.addLeds<LED_TYPE, PIN_DATA, PIN_CLOCK, COLOR_ORDER>(leds, Num_Leds);
-	#elif defined(PIN_DATA)
-		FastLED.addLeds<LED_TYPE, PIN_DATA, COLOR_ORDER>(leds, Num_Leds);
+	#if defined(PIN_DATA)
+    FastLED.addLeds<LED_TYPE, PIN_DATA, COLOR_ORDER>(leds, Num_Leds);
 	#else
 		#error "No LED output pins defined. Check your settings at the top."
 	#endif
@@ -142,7 +96,6 @@ void setup(){
 	#ifdef CLEAR_ON_START
 		FastLED.show();
 	#endif
-
 	Serial.begin(SerialSpeed);
 	Serial.print("Ada\n"); // Send ACK string to host
 
@@ -197,7 +150,6 @@ void headerMode(uint8_t c){
 				if(chk == (hi ^ lo ^ 0x55)) {
 					// Checksum looks valid. Get 16-bit LED count, add 1
 					// (# of LEDs is always > 0), save and reset data
-					D_LED(HIGH);
 					ledIndex = 0;
 					ledsRemaining = (256UL * (uint32_t)hi + (uint32_t)lo + 1UL);
 					fill_solid(leds, Num_Leds, CRGB::Black);
@@ -242,30 +194,7 @@ void dataMode(uint8_t c){
 		channelIndex = 0;  // reset channel tracking
 		mode = Header;     // begin next header search
 
-		D_FPS;
-		D_LED(LOW);
 		SERIAL_FLUSH;
-	}
-}
-
-void groupProcessing() {
-	// if we've received the same amount of data as there
-	// are LEDs in the strip, don't do any group processing
-	if (Num_Leds == ledIndex) return;
-
-	const uint16_t GroupSize      = Num_Leds / ledIndex;
-	const uint16_t GroupRemainder = Num_Leds - (ledIndex * GroupSize);
-
-	// if the value isn't evenly divisible, don't bother trying to group
-	// (it won't look right without significant processing, i.e. overhead)
-	if (GroupRemainder != 0) return;
-
-	// otherwise, iterate backwards through the array, copying each LED color
-	// forwards to the rest of its group
-	for (uint16_t group = 1; group <= ledIndex; ++group) {
-		const CRGB     GroupColor = leds[ledIndex - group];
-		const uint16_t GroupStart = Num_Leds - (group * GroupSize);
-		fill_solid(&leds[GroupStart], GroupSize, GroupColor);
 	}
 }
 
